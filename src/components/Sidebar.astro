@@ -1,6 +1,16 @@
 ---
 import { Image } from "astro:assets";
 import catClack from "../assets/cat-clack.png";
+import eyeOpen from "../assets/eye-open.svg?url";
+import eyeClose from "../assets/eye-close.svg?url";
+
+const links = [
+  { href: "#path", label: "01 · Path" },
+  { href: "#work", label: "02 · Playground" },
+  { href: "#about", label: "03 · About" },
+  { href: "#songs", label: "04 · Song wall" },
+  { href: "#hello", label: "05 · Say hi" },
+];
 ---
 
 <aside class="sidebar">
@@ -12,11 +22,15 @@ import catClack from "../assets/cat-clack.png";
   </div>
 
   <nav class="sidebar__nav" aria-label="Main navigation">
-    <a href="#path">01 · Path</a>
-    <a href="#work">02 · Playground</a>
-    <a href="#about">03 · About</a>
-    <a href="#songs">04 · Song wall</a>
-    <a href="#hello">05 · Say hi</a>
+    {links.map(({ href, label }) => (
+      <a href={href}>
+        {label}
+        <span class="sidebar__eye" aria-hidden="true">
+          <img class="sidebar__eye-closed" src={eyeClose} alt="" width="32" height="24" />
+          <img class="sidebar__eye-open" src={eyeOpen} alt="" width="32" height="24" />
+        </span>
+      </a>
+    ))}
   </nav>
 
   <div class="sidebar__companions">
@@ -24,6 +38,98 @@ import catClack from "../assets/cat-clack.png";
     <p class="sidebar__credits">RENTON — SUPERVISOR<br />ZELDITA — QA</p>
   </div>
 </aside>
+
+<script>
+  const navigation = document.querySelectorAll<HTMLAnchorElement>(".sidebar__nav a");
+  const sections = Array.from(navigation, (link) => ({
+    link,
+    section: document.getElementById(link.hash.slice(1)),
+  }));
+  let navigationTarget: HTMLAnchorElement | undefined;
+  let navigationTimer: number | undefined;
+
+  function setActiveLink(active: HTMLAnchorElement | undefined) {
+    for (const { link } of sections) {
+      if (link === active) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    }
+  }
+
+  function updateActiveSection() {
+    if (navigationTarget) return;
+
+    const marker = window.innerHeight * 0.35;
+    let active: HTMLAnchorElement | undefined;
+
+    for (const { link, section } of sections) {
+      if (section && section.getBoundingClientRect().top <= marker) active = link;
+    }
+
+    // The final section may be too short to reach the marker.
+    if (window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2) {
+      active = sections.at(-1)?.link;
+    }
+
+    setActiveLink(active);
+  }
+
+  let scheduled = false;
+  function scheduleUpdate() {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      updateActiveSection();
+      scheduled = false;
+    });
+  }
+
+  function finishNavigation() {
+    window.clearTimeout(navigationTimer);
+    navigationTarget = undefined;
+    scheduleUpdate();
+  }
+
+  function waitForScrollEnd() {
+    window.clearTimeout(navigationTimer);
+    // Wait for scrolling to settle, including links already at their target.
+    navigationTimer = window.setTimeout(finishNavigation, 180);
+  }
+
+  for (const { link, section } of sections) {
+    link.addEventListener("click", (event) => {
+      if (!section || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+      event.preventDefault();
+      navigationTarget = link;
+      setActiveLink(link);
+      if (window.location.hash !== link.hash) window.history.pushState(null, "", link.hash);
+
+      // Keep anchor navigation accessible when handling the scroll ourselves.
+      if (!section.hasAttribute("tabindex")) {
+        section.setAttribute("tabindex", "-1");
+        section.addEventListener("blur", () => section.removeAttribute("tabindex"), { once: true });
+      }
+      section.focus({ preventScroll: true });
+      section.scrollIntoView({ behavior: "auto", block: "start" });
+      waitForScrollEnd();
+    });
+  }
+
+  window.addEventListener("scroll", () => {
+    if (navigationTarget) waitForScrollEnd();
+    scheduleUpdate();
+  }, { passive: true });
+  document.addEventListener("scrollend", finishNavigation);
+  // Manual scrolling takes control back from an in-progress link navigation.
+  window.addEventListener("wheel", finishNavigation, { passive: true });
+  window.addEventListener("touchstart", finishNavigation, { passive: true });
+  window.addEventListener("keydown", (event) => {
+    if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) finishNavigation();
+  });
+  window.addEventListener("resize", finishNavigation);
+  window.addEventListener("pageshow", scheduleUpdate);
+  updateActiveSection();
+</script>
 
 <style>
   .sidebar {
@@ -63,6 +169,7 @@ import catClack from "../assets/cat-clack.png";
   .sidebar__nav a {
     display: flex;
     align-items: center;
+    gap: 8px;
     min-height: 44px;
     padding: 7px 10px;
     color: var(--color-ink);
@@ -72,6 +179,28 @@ import catClack from "../assets/cat-clack.png";
   .sidebar__nav a:hover {
     color: var(--color-ink);
     background: rgb(228 232 140 / 40%);
+  }
+  .sidebar__eye {
+    display: grid;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 24px;
+  }
+  .sidebar__eye img {
+    grid-area: 1 / 1;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .sidebar__eye-open {
+    transform: scale(1.4);
+  }
+  .sidebar__eye-open,
+  .sidebar__nav a[aria-current="location"] .sidebar__eye-closed {
+    visibility: hidden;
+  }
+  .sidebar__nav a[aria-current="location"] .sidebar__eye-open {
+    visibility: visible;
   }
   .sidebar__companions {
     display: flex;
