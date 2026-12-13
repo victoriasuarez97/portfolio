@@ -1,4 +1,6 @@
 ---
+import Analytics from "@vercel/analytics/astro";
+import SpeedInsights from "@vercel/speed-insights/astro";
 import "../styles/global.css";
 
 interface Props {
@@ -29,5 +31,25 @@ const {
 
   <body>
     <slot />
+    {
+      import.meta.env.PROD && (
+        <>
+          <script is:inline>
+            // Keep query parameters and fragments out of both reporting tools.
+            function beforeVercelSend(event) {
+              const url = new URL(event.url);
+              url.search = "";
+              url.hash = "";
+              return { ...event, url: url.toString() };
+            }
+
+            window.webAnalyticsBeforeSend = beforeVercelSend;
+            window.speedInsightsBeforeSend = beforeVercelSend;
+          </script>
+          <Analytics />
+          <SpeedInsights />
+        </>
+      )
+    }
   </body>
 </html>
