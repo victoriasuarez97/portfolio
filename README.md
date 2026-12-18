@@ -42,6 +42,16 @@ The wall loads the latest 100 visible songs when you open the page. Your new son
 
 For local development, shared storage requires `PUBLIC_SONGWALL_SUPABASE_ENABLED=true`, `PUBLIC_SUPABASE_URL`, and `PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Without that configuration, songs stay in that browser's `localStorage`. Existing browser-local songs are not uploaded automatically. Spotify metadata and playback depend on Spotify's public services.
 
+### Daily database health check
+
+`vercel.json` registers `/api/songwall-health` once per day at 12:00 UTC (09:00 Buenos Aires), compatible with Vercel Hobby. The native Vercel function uses the existing `PUBLIC_SUPABASE_URL` and `PUBLIC_SUPABASE_PUBLISHABLE_KEY` to select at most one visible song ID through RLS, without writes. The query has an eight-second timeout; both requests and responses disable caching. An empty table is healthy.
+
+Set a random header-safe `CRON_SECRET` of at least 16 characters as a Sensitive Production environment variable in Vercel. Vercel sends it automatically as `Authorization: Bearer <secret>`. It must never have a `PUBLIC_` prefix or be committed to this repository. Responses are `200` for a healthy read, `401` for missing/invalid authorization, `405` for other methods, and `503` for database/configuration failures. Failure logs contain no credentials or database details.
+
+To activate the job, commit and push `vercel.json`, `api/songwall-health.ts`, and `src/server/songwall-health.ts`, then deploy that revision to **Production**. Saving the secret or redeploying an older revision does not register the job. Open **Observability → Schedules → Cron Jobs**, confirm the daily job is enabled, run it manually, and inspect the function logs for `200`. An unauthenticated request to the endpoint should return `401`. Root `api/` functions are served by Vercel, not by `astro dev` or `astro preview`.
+
+If Supabase is already paused, restore/resume it in the Supabase dashboard first. A daily read is a best-effort keep-alive and cannot resume a paused project or guarantee availability. See [Vercel cron management](https://vercel.com/docs/cron-jobs/manage-cron-jobs), [Hobby scheduling limits](https://vercel.com/docs/cron-jobs/usage-and-pricing), and [Supabase availability](https://supabase.com/docs/guides/platform/going-into-prod#availability).
+
 ## Run locally
 
 Requires **Node.js 22.12.0 or newer** and **pnpm**.
