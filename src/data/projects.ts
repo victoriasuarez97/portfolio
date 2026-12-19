@@ -8,8 +8,7 @@ export const projects = [
 	},
 	{
 		title: "This song wall",
-		description:
-			"Pin a Spotify track, add a note and play it here. Your collection stays in this browser.",
+		description: "Pin a Spotify track, add a note and play it here.",
 		badge: "experiment",
 		url: "#songs",
 	},

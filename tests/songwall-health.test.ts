@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createHealthHandler } from "../src/server/songwall-health.ts";
+import { execFile } from "node:child_process";
+import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import { createHealthHandler } from "../src/server/songwall-health.mjs";
 
 const secret = "test-only-cron-secret";
 const request = (token = `Bearer ${secret}`, method = "GET") => new Request("https://portfolio.example/api/songwall-health", {
@@ -72,4 +77,41 @@ test("missing database configuration never queries an upstream", async () => {
   const { handler } = setup(async () => { calls++; return Response.json([]); }, { PUBLIC_SUPABASE_URL: "" });
   assert.equal((await handler(request())).status, 503);
   assert.equal(calls, 0);
+});
+
+test("native deployment entry point runs with only its JavaScript runtime files", async () => {
+  const runtimeDir = await mkdtemp(path.join(tmpdir(), "songwall-runtime-"));
+  try {
+    await mkdir(path.join(runtimeDir, "api"));
+    await mkdir(path.join(runtimeDir, "src/server"), { recursive: true });
+    // No .ts sources, Astro config, node_modules, or TypeScript loader in the deployment fixture.
+    await copyFile(new URL("../api/songwall-health.mjs", import.meta.url), path.join(runtimeDir, "api/songwall-health.mjs"));
+    await copyFile(new URL("../src/server/songwall-health.mjs", import.meta.url), path.join(runtimeDir, "src/server/songwall-health.mjs"));
+    await promisify(execFile)(process.execPath, ["--input-type=module", "--eval", `
+      import assert from 'node:assert/strict';
+      let reads = 0;
+      globalThis.fetch = async (url, options) => {
+        reads++;
+        assert.equal(url, 'https://project.supabase.co/rest/v1/song_wall?select=id&visible=eq.true&limit=1');
+        assert.equal(options.cache, 'no-store');
+        return Response.json([]);
+      };
+      const { default: endpoint } = await import('./api/songwall-health.mjs');
+      assert.equal((await endpoint.fetch(new Request('https://portfolio.example/api/songwall-health'))).status, 401);
+      assert.equal(reads, 0);
+      const response = await endpoint.fetch(new Request('https://portfolio.example/api/songwall-health', {
+        headers: { Authorization: 'Bearer test-only-cron-secret' },
+      }));
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { ok: true });
+      assert.equal(reads, 1);
+    `], {
+      cwd: runtimeDir,
+      env: { ...process.env, CRON_SECRET: secret, PUBLIC_SUPABASE_URL: "https://project.supabase.co", PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test" },
+      timeout: 10000,
+    });
+  } finally {
+    assert.equal(path.dirname(runtimeDir), path.resolve(tmpdir()));
+    await rm(runtimeDir, { recursive: true, force: true });
+  }
 });

@@ -1,12 +1,16 @@
-interface Dependencies {
-  env: (name: string) => string | undefined;
-  fetch: typeof fetch;
-  logFailure: (message: string) => void;
-}
-
-export const createHealthHandler = ({ env, fetch: fetchRequest, logFailure }: Dependencies) =>
-  async (request: Request): Promise<Response> => {
-    const reply = (status: number, ok: boolean, extra: Record<string, string> = {}) => Response.json({ ok }, {
+// @ts-check
+/**
+ * @param {{
+ *   env: (name: string) => string | undefined,
+ *   fetch: typeof fetch,
+ *   logFailure: (message: string) => void
+ * }} dependencies
+ * @returns {(request: Request) => Promise<Response>}
+ */
+export const createHealthHandler = ({ env, fetch: fetchRequest, logFailure }) =>
+  async (request) => {
+    /** @param {number} status @param {boolean} ok @param {Record<string, string>} [extra] */
+    const reply = (status, ok, extra = {}) => Response.json({ ok }, {
       status,
       headers: { "Cache-Control": "no-store", "CDN-Cache-Control": "no-store", "Vercel-CDN-Cache-Control": "no-store", ...extra },
     });
@@ -23,7 +27,7 @@ export const createHealthHandler = ({ env, fetch: fetchRequest, logFailure }: De
         headers: { apikey: key }, cache: "no-store", signal: AbortSignal.timeout(8000),
       });
       if (!response.ok) throw new Error();
-      const rows: unknown = await response.json();
+      const rows = await response.json();
       if (!Array.isArray(rows) || !rows.every((row) => typeof row === "object" && row !== null && typeof row.id === "string")) throw new Error();
       return reply(200, true);
     } catch {
